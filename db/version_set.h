@@ -82,7 +82,7 @@ class Version {
   // yield the contents of this Version when merged together.
   // REQUIRES: This version has been saved (see VersionSet::SaveTo)
   //*用于构建全局的迭代器，不需要修改
-  void AddIterators(const ReadOptions&, std::vector<Iterator*>* iters, std::unordered_map<uint64_t, int>* index_map);
+  void AddIterators(const ReadOptions&, std::vector<Iterator*>* iters);
 
   void PrintMap(VanillaBPlusTree<std::string, uint64_t>* btree);
   // Lookup the value for key.  If found, store it in *val and
@@ -90,7 +90,7 @@ class Version {
   // REQUIRES: lock is not held
   // ******路径改变，需要修改****
   Status Get(const ReadOptions&, const LookupKey& key, std::string* val,
-             GetStats* stats, uint64_t L0_id);
+             GetStats* stats);
 
   // Adds "stats" into the current state.  Returns true if a new
   // compaction may need to be triggered, false otherwise.
@@ -158,14 +158,14 @@ class Version {
 
   ~Version();
 
-  Iterator* NewConcatenatingIterator(const ReadOptions&, const std::vector<FileMetaData*>* flist) const;
+  Iterator* NewConcatenatingIterator(const ReadOptions&, int level) const;
 
   // Call func(arg, level, f) for every file that overlaps user_key in
   // order from newest to oldest.  If an invocation of func returns
   // false, makes no more calls.
   //
   // REQUIRES: user portion of internal_key == user_key.
-  void ForEachOverlapping(SortedRun* search_run, Slice user_key, Slice internal_key, void* arg,
+  void ForEachOverlapping(Slice user_key, Slice internal_key, void* arg,
                           bool (*func)(void*, int, FileMetaData*));
 
   VersionSet* vset_;  // VersionSet to which this Version belongs

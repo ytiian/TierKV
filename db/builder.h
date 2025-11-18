@@ -8,6 +8,7 @@
 #include "leveldb/status.h"
 #include "trees/vanilla_b_plus_tree.h"
 #include <string>
+#include <cstdint>
 
 namespace leveldb {
 

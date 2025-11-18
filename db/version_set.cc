@@ -290,63 +290,30 @@ static Iterator* GetFileIterator(void* arg, const ReadOptions& options,
 
 //创建级联的迭代器
 Iterator* Version::NewConcatenatingIterator(const ReadOptions& options,
-                                            const std::vector<FileMetaData*>* flist) const {
+                                            int level) const {
   return NewTwoLevelIterator(
-    //new LevelFileNumIterator指向的是第level层的meta list
-    //GetFileIterator(参数：block function)用来构造index block的迭代器
-    //第一级：file list 每个条目是一个meta
-    //第二级：对每个meta对应的文件，指向一个index block，每个条目是一个data block句柄
-      new LevelFileNumIterator(vset_->icmp_, flist), &GetFileIterator,
+      new LevelFileNumIterator(vset_->icmp_, &files_[level]), &GetFileIterator,
       vset_->table_cache_, options);
 }
 
+
 //构建一个整体的迭代器组
 void Version::AddIterators(const ReadOptions& options,
-                           std::vector<Iterator*>* iters, std::unordered_map<uint64_t, int>* index_map) {
+                           std::vector<Iterator*>* iters) {
   // Merge all level zero files together since they may overlap
-  //对于L0层的所有文件，每个文件上创建一个迭代器
-  //迭代的是index block上的内容，每个条目对于一个data block
-  int index = iters->size();
-  for(size_t i = 0; i < config::kNumLevels; i++){//对每层
-    for(size_t j = 0; j < runs_[i].size(); j++){//对第i层的第j个run
-      std::vector<FileMetaData*>* files = runs_[i][j]->GetContainFile();
-      std::vector<uint64_t>* L0 = runs_[i][j]->GetRunToL0();
-      for(int k = 0; k < L0->size(); k++){
-        //std::cout<<L0->at(k)<<" "<<index<<std::endl;
-        index_map->insert(std::make_pair(L0->at(k), index));
-      }
-      if(i == 0){
-        assert(files->size() == 1);
-        //std::cout<<"L0 conatain:"<<files->at(0)->number<<" index:"<<index<<std::endl;
-        iters->push_back(vset_->table_cache_->NewIterator(options, files->at(0)->number, files->at(0)->file_size));
-        //std::cout<<"itersize:"<<iters->size()<<" "<<index<<std::endl;
-        index++;
-        /*for(size_t fno = 0; fno < files->size(); fno++){//对每个run的每个file
-          FileMetaData* file = files->at(fno);
-          iters->push_back(vset_->table_cache_->NewIterator(options, file->number, file->file_size));
-        }*/
-      }else{
-        if(!files->empty()){
-          iters->push_back(NewConcatenatingIterator(options, files));
-          index++;
-        }
-      }
-    }
-  }
-  /*for (size_t i = 0; i < files_[0].size(); i++) {
+  for (size_t i = 0; i < files_[0].size(); i++) {
     iters->push_back(vset_->table_cache_->NewIterator(
         options, files_[0][i]->number, files_[0][i]->file_size));
-  }*/
+  }
 
   // For levels > 0, we can use a concatenating iterator that sequentially
   // walks through the non-overlapping files in the level, opening them
   // lazily.
-  //对于非L0层的文件，每级构建一个级联的迭代器（两级迭代器）
-  /*for (int level = 1; level < config::kNumLevels; level++) {
+  for (int level = 1; level < config::kNumLevels; level++) {
     if (!files_[level].empty()) {
       iters->push_back(NewConcatenatingIterator(options, level));
     }
-  }*/
+  }
 }
 
 // Callback from TableCache::Get()
@@ -395,38 +362,38 @@ static bool NewestFirst(FileMetaData* a, FileMetaData* b) {
 
 
 Status Version::RebuildTree(VanillaBPlusTree<std::string, uint64_t>* btree){
-  for(int i = config::kNumLevels - 1; i >= 0; i--){
-    for(int j = 0; j < runs_[i].size(); j++){
-      const SortedRun* run = runs_[i][j];
-      std::vector<uint64_t>* run_to_L0 = runs_[i][j]->GetRunToL0();
-      std::vector<FileMetaData*>* contain_files = runs_[i][j]->GetContainFile();
-      //只保留一个run 到 L0的映射
-      uint64_t L0 = run_to_L0->at(0);
-      run_to_L0->clear();
-      run_to_L0->push_back(L0);
-      //std::cout<<"the L0:"<<L0<<std::endl;
-      Iterator* iter = NewConcatenatingIterator(ReadOptions(), contain_files);
-      for(iter->SeekToLast(); iter->Valid(); iter->Prev()){
-        ParsedInternalKey ikey;
-        Slice k = iter->key();
-        if (!ParseInternalKey(k, &ikey)) {
-          Status status = Status::Corruption("corrupted internal key in DBIter");
-          return status;
-        }
-        switch (ikey.type) {
-          case kTypeDeletion:
-            // Arrange to skip all upcoming entries for this key since
-            // they are hidden by this deletion.
-            //是否要改成0？
-            btree->insert(ikey.user_key.ToString(), L0);
-            break;
-          case kTypeValue:
-            btree->insert(ikey.user_key.ToString(), L0);
-            break;
-        }        
-      }
-    }
-  }
+  // for(int i = config::kNumLevels - 1; i >= 0; i--){
+  //   for(int j = 0; j < runs_[i].size(); j++){
+  //     const SortedRun* run = runs_[i][j];
+  //     std::vector<uint64_t>* run_to_L0 = runs_[i][j]->GetRunToL0();
+  //     std::vector<FileMetaData*>* contain_files = runs_[i][j]->GetContainFile();
+  //     //只保留一个run 到 L0的映射
+  //     uint64_t L0 = run_to_L0->at(0);
+  //     run_to_L0->clear();
+  //     run_to_L0->push_back(L0);
+  //     //std::cout<<"the L0:"<<L0<<std::endl;
+  //     Iterator* iter = NewConcatenatingIterator(ReadOptions(), contain_files);
+  //     for(iter->SeekToLast(); iter->Valid(); iter->Prev()){
+  //       ParsedInternalKey ikey;
+  //       Slice k = iter->key();
+  //       if (!ParseInternalKey(k, &ikey)) {
+  //         Status status = Status::Corruption("corrupted internal key in DBIter");
+  //         return status;
+  //       }
+  //       switch (ikey.type) {
+  //         case kTypeDeletion:
+  //           // Arrange to skip all upcoming entries for this key since
+  //           // they are hidden by this deletion.
+  //           //是否要改成0？
+  //           btree->insert(ikey.user_key.ToString(), L0);
+  //           break;
+  //         case kTypeValue:
+  //           btree->insert(ikey.user_key.ToString(), L0);
+  //           break;
+  //       }        
+  //     }
+  //   }
+  // }
 }
 
 void Version::PrintMap(VanillaBPlusTree<std::string, uint64_t>* btree){
@@ -441,24 +408,27 @@ void Version::PrintMap(VanillaBPlusTree<std::string, uint64_t>* btree){
 }
 
 //对每个包含use key的文件调用func函数
-void Version::ForEachOverlapping(SortedRun* search_run, Slice user_key, Slice internal_key, void* arg,
+void Version::ForEachOverlapping(Slice user_key, Slice internal_key, void* arg,
                                  bool (*func)(void*, int, FileMetaData*)) {
-  //const Comparator* ucmp = vset_->icmp_.user_comparator();
+  const Comparator* ucmp = vset_->icmp_.user_comparator();
+
   // Search level-0 in order from newest to oldest.
-  //std::vector<FileMetaData*> tmp;
-  //tmp.reserve(files->size());
+  std::vector<FileMetaData*> tmp;
+  tmp.reserve(runs_[0].size());
+
   //对于L0层的每个文件
-  /*for (uint32_t i = 0; i < files_[0].size(); i++) {
+  for (uint32_t i = 0; i < runs_[0].size(); i++) {
     //取得每个文件的meta信息
-    FileMetaData* f = files_[0][i];
+    SortedRun* r = runs_[0][i];
+    FileMetaData* f = (*(r->GetContainFile()))[0];
     //如果user_key在这个文件范围内，则加入tmp
     if (ucmp->Compare(user_key, f->smallest.user_key()) >= 0 &&
         ucmp->Compare(user_key, f->largest.user_key()) <= 0) {
       tmp.push_back(f);
     }
-  }*/
+  }
 
-  /*if (!tmp.empty()) {
+  if (!tmp.empty()) {
     //以file number排序
     std::sort(tmp.begin(), tmp.end(), NewestFirst);
     for (uint32_t i = 0; i < tmp.size(); i++) {
@@ -467,46 +437,52 @@ void Version::ForEachOverlapping(SortedRun* search_run, Slice user_key, Slice in
         return;
       }
     }
-  }*/
-
-  const Comparator* ucmp = vset_->icmp_.user_comparator();
-  std::vector<FileMetaData*>* files = search_run->GetContainFile();
-  uint32_t index = FindFile(vset_->icmp_, *files, internal_key);
-  assert(index < files->size());
-  FileMetaData* f = files->at(index);
-  assert(ucmp->Compare(user_key, f->smallest.user_key()) >= 0);
-  if (!(*func)(arg, search_run->GetLevel(), f)) {
-    return;
   }
 
   // Search other levels.
   //对于非L0层
-  /*for (int level = 1; level < config::kNumLevels; level++) {
-    size_t num_files = files_[level].size();
-    if (num_files == 0) continue;
+  for (int level = 1; level < config::kNumLevels; level++) {
+    for (int i = 0; i < runs_[level].size(); i++){
+      std::vector<FileMetaData*>* files = runs_[level][i]->GetContainFile();
+      size_t num_files = files->size();
+      if (num_files == 0) continue;
 
-    // Binary search to find earliest index whose largest key >= internal_key.
-    //找到key可能在的file
-    uint32_t index = FindFile(vset_->icmp_, files_[level], internal_key);
-    if (index < num_files) {//找到
-      FileMetaData* f = files_[level][index];
-      //落在两个文件之间的空隙：
-      //[index-1的largestkey] userkey [index的smallest key]
-      if (ucmp->Compare(user_key, f->smallest.user_key()) < 0) {
-        // All of "f" is past any data for user_key
-      } else {
-        if (!(*func)(arg, level, f)) {
-          return;
+      // Binary search to find earliest index whose largest key >= internal_key.
+      //找到key可能在的file
+      uint32_t index = FindFile(vset_->icmp_, *files, internal_key);
+      if (index < num_files) {//找到
+        FileMetaData* f = (*files)[index];
+        //落在两个文件之间的空隙：
+        //[index-1的largestkey] userkey [index的smallest key]
+        if (ucmp->Compare(user_key, f->smallest.user_key()) < 0) {
+          // All of "f" is past any data for user_key
+        } else {
+          if (!(*func)(arg, level, f)) {
+            return;
+          }
         }
       }
+
+
     }
-  }*/
+
+  }
+  // const Comparator* ucmp = vset_->icmp_.user_comparator();
+  // std::vector<FileMetaData*>* files = search_run->GetContainFile();
+  // uint32_t index = FindFile(vset_->icmp_, *files, internal_key);
+  // assert(index < files->size());
+  // FileMetaData* f = files->at(index);
+  // assert(ucmp->Compare(user_key, f->smallest.user_key()) >= 0);
+  // if (!(*func)(arg, search_run->GetLevel(), f)) {
+  //   return;
+  // }
+
 }
 
 //为k寻找value
 Status Version::Get(const ReadOptions& options, const LookupKey& k,
-                    std::string* value, GetStats* stats, uint64_t L0_id) {
-  stats->seek_file = nullptr;//filemeta
+                    std::string* value, GetStats* stats) {
+  stats->seek_file = nullptr;
   stats->seek_file_level = -1;
 
   struct State {
@@ -521,18 +497,16 @@ Status Version::Get(const ReadOptions& options, const LookupKey& k,
     Status s;
     bool found;
 
-    //对f执行的match判断
     static bool Match(void* arg, int level, FileMetaData* f) {
       State* state = reinterpret_cast<State*>(arg);
+
       if (state->stats->seek_file == nullptr &&
           state->last_file_read != nullptr) {
         // We have had more than one seek for this read.  Charge the 1st file.
-        //seek记录上次的
         state->stats->seek_file = state->last_file_read;
         state->stats->seek_file_level = state->last_file_read_level;
       }
 
-      //last记录当前的f（本次
       state->last_file_read = f;
       state->last_file_read_level = level;
 
@@ -579,21 +553,7 @@ Status Version::Get(const ReadOptions& options, const LookupKey& k,
   state.saver.user_key = k.user_key();
   state.saver.value = value;
 
-  //对每个文件待查文件都调用Match函数，直到match到所查key，就停止查找过程
-  if(L0_id != 0){
-    if(L0_file_to_run_.find(L0_id) == L0_file_to_run_.end()){
-      L0_id = 0;
-    }else{
-      SortedRun* search_run = GetMapRun(L0_id);
-      //修改这个函数：
-      //state.found=true;
-      ForEachOverlapping(search_run, state.saver.user_key, state.ikey, &state, &State::Match);          
-    }  
-  }
-
-  //SortedRun* search_run = GetMapRun(L0_id);
-  //修改这个函数：
-  //ForEachOverlapping(search_run, state.saver.user_key, state.ikey, &state, &State::Match);
+  ForEachOverlapping(state.saver.user_key, state.ikey, &state, &State::Match);
 
   return state.found ? state.s : Status::NotFound(Slice());
 }

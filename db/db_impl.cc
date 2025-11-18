@@ -353,7 +353,7 @@ Status DBImpl::Recover(VersionEdit* edit, bool* save_manifest) {
     return s;
   }
 
-  s = versions_->RebuildTree(btree_);
+  //s = versions_->RebuildTree(btree_);
   SequenceNumber max_sequence(0);
 
   // Recover from all newer log files than the ones named in the
@@ -1187,24 +1187,16 @@ Iterator* DBImpl::NewInternalIterator(const ReadOptions& options,
   *latest_snapshot = versions_->LastSequence();
 
   // Collect together all needed child iterators
-  std::vector<Iterator*> list_all;
-  std::unordered_map<uint64_t, int>* index_map = new std::unordered_map<uint64_t, int>();
-  list_all.push_back(mem_->NewIterator());
+  std::vector<Iterator*> list;
+  list.push_back(mem_->NewIterator());
   mem_->Ref();
   if (imm_ != nullptr) {
-    list_all.push_back(imm_->NewIterator());
+    list.push_back(imm_->NewIterator());
     imm_->Ref();
   }
-  //std::cout<<"mem size:"<<list_all.size()<<std::endl;
-  std::vector<Iterator*> list;
-  versions_->current()->AddIterators(options, &list, index_map);
-  //versions_->current()->AddRunsIterators(options, &list, )
-  Iterator* disk_iter = 
-      NewDiskIterator(&internal_comparator_, &list[0], list.size(), btree_, index_map);
-  list_all.push_back(disk_iter);
-    //std::cout<<"all size:"<<list_all.size()<<std::endl;
+  versions_->current()->AddIterators(options, &list);
   Iterator* internal_iter =
-      NewMergingIterator(&internal_comparator_, &list_all[0], list_all.size());     
+      NewMergingIterator(&internal_comparator_, &list[0], list.size());
   versions_->current()->Ref();
 
   IterState* cleanup = new IterState(&mutex_, mem_, imm_, versions_->current());
@@ -1262,10 +1254,10 @@ Status DBImpl::Get(const ReadOptions& options, const Slice& key,
       // Done
     } else {
       //到磁盘上寻找
-      uint64_t L0_id = 0;
-      btree_->search(key.ToString(), L0_id);
+      //uint64_t L0_id = 0;
+      //btree_->search(key.ToString(), L0_id);
       //std::cout<<"key"<<key.ToString()<<"L0_id:"<<L0_id<<std::endl;
-      s = current->Get(options, lkey, value, &stats, L0_id);
+      s = current->Get(options, lkey, value, &stats);
       have_stat_update = true;
     }
     mutex_.Lock();

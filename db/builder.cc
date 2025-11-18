@@ -45,7 +45,7 @@ Status BuildTable(const std::string& dbname, Env* env, const Options& options,
       std::string usr_key = tmp.ToString();
 
       builder->Add(key, iter->value());
-      btree->insert(usr_key, meta->number);
+      //btree->insert(usr_key, meta->number);
     }
 
     if (!key.empty()) {
